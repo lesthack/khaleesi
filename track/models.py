@@ -6,27 +6,47 @@ from django.utils.html import strip_tags
 from django.core.mail import EmailMultiAlternatives
 from django.template.loader import get_template
 from django.template import Context
-from tastypie.models import create_api_key
+from tastypie.models import *
 from khaleesi.sensible import *
 from datetime import datetime
 import ast
 import random
+from github import Github
 
 class UserProfile(models.Model):
     user = models.OneToOneField(User)
     is_email_active = models.BooleanField(default=True)
     token = models.CharField(max_length=50, blank=True, null=True)
-    
+    start_time = models.TimeField(null=True, blank=True)
+    end_time = models.TimeField(null=True, blank=True)
+    lunch_time = models.TimeField(null=True, blank=True)
+    sun = models.BooleanField(default=False)
+    mon = models.BooleanField(default=True)
+    tue = models.BooleanField(default=True)
+    wed = models.BooleanField(default=True)
+    thu = models.BooleanField(default=True)
+    fri = models.BooleanField(default=True)
+    sat = models.BooleanField(default=False)
+    github = models.CharField(max_length=50, blank=True, null= True)
+
+    def get_github_user(self):
+        if len(self.github) > 0:
+            usergit = Github(self.github)
+            return usergit
+        else:
+            return None
+
 class proyecto(models.Model):
     proyecto = models.CharField(max_length=100)
     descripcion = models.TextField(blank=True, null=True)
-    link = models.CharField(max_length=1024, blank=True, null=True)    
+    link = models.CharField(max_length=1024, blank=True, null=True)
     created_at = models.DateTimeField(auto_now_add = True)
     updated_at = models.DateTimeField(auto_now = True)
     created_by = models.ForeignKey(User, blank=True, null=True)
     deleted = models.BooleanField(default=False)
     deleted_by = models.ForeignKey(User, blank=True, null=True, default=None, related_name='proyecto_deleted_by')
     deleted_at = models.DateTimeField(blank=True, null=True, default=None)
+    repository = models.CharField(max_length=1024, blank=True, null=True)
 
     def __unicode__(self):
         return self.proyecto
@@ -42,6 +62,15 @@ class proyecto(models.Model):
     gantt_link.short_description = 'Gantt'
     gantt_link.allow_tags = True
 
+    def get_repo_info(self):
+        if len(self.repository) > 0:
+            repo_split = self.repository.split('/')
+            return (repo_split[3], repo_split[4])
+
+    def get_github_repo(self, gitUser):
+        username, reponame = self.get_repo_info()
+        return gitUser.get_user().get_repo(reponame)
+
 class modulo(models.Model):
     proyecto = models.ForeignKey(proyecto)
     modulo = models.CharField(max_length=100)
@@ -52,6 +81,7 @@ class modulo(models.Model):
     deleted = models.BooleanField(default=False)
     deleted_by = models.ForeignKey(User, blank=True, null=True, default=None, related_name='modulo_deleted_by')
     deleted_at = models.DateTimeField(blank=True, null=True, default=None)
+    color = models.CharField(max_length=6, blank=True, null=True)
 
     def __unicode__(self):
         return u'{0}->{1}'.format(self.proyecto, self.modulo)
@@ -77,6 +107,34 @@ class modulo(models.Model):
     def issues_cancelados(self):
         return format_html(u'<a href="/admin/track/issue/?q=&status__exact=3">{0}</a>', issue.objects.filter(modulo=self, status=3).count())
     issues_cancelados.short_description = 'Cancelados'
+
+    def create_github_label(self):
+        if len(self.proyecto.repository) > 0:
+            try:
+                view_user_profile = UserProfile.objects.get(user=self.created_by)
+                view_proyecto = self.proyecto
+                usergit = view_user_profile.get_github_user()
+                view_repo = view_proyecto.get_github_repo(usergit)
+                view_repo.create_label(self.modulo, self.color)
+            except Exception, e:
+                pass
+
+    def update_github_label(self):
+        if len(self.proyecto.repository) > 0:
+            try:
+                view_user_profile = UserProfile.objects.get(user=self.created_by)
+                view_proyecto = self.proyecto
+                usergit = view_user_profile.get_github_user()
+                view_repo = view_proyecto.get_github_repo(usergit)
+                exist_label = False
+                for label in view_repo.get_labels():
+                    if label.name == self.modulo:
+                        exist_label = True
+                        label.edit(self.modulo, self.color)
+                if not exist_label:
+                    self.create_github_label()
+            except Exception, e:
+                pass
 
 class tarea(models.Model):
     STATUS_CHOICES = (
@@ -121,7 +179,7 @@ class tarea(models.Model):
                 datefin = view_pizarron.created_at
                 if dateini and datefin:
                     horas_lambda = datefin - dateini
-                    horas += horas_lambda.seconds
+                    horas += horas_lambda.total_seconds()
                     dateini = None
             last_status = view_pizarron.status
 
@@ -326,6 +384,19 @@ class issue(models.Model):
     def get_notas(self):
         return issue_nota.objects.filter(issue=self).order_by('-created_at', 'like')
 
+    def github(self):
+        if len(self.modulo.proyecto.repository) > 0:
+            try:
+                view_user_profile = UserProfile.objects.get(user=self.created_by)
+                view_proyecto = self.modulo.proyecto
+                usergit = view_user_profile.get_github_user()
+                view_repo = view_proyecto.get_github_repo(usergit)
+                view_repo_label = view_repo.get_label(self.modulo.modulo)
+                view_repo.create_issue('Issue - Khaleesi #{}'.format(self.id), body = u'{}'.format(self.get_descripcion()), labels = [view_repo_label])
+            except Exception, e:
+                print 'Algo pasa'
+                pass
+
 class issue_nota(models.Model):
     issue = models.ForeignKey(issue)
     nota = models.TextField()
@@ -430,6 +501,9 @@ def user_get_tareas_recientes(self, n=3):
             ORDER BY (SELECT updated_at FROM track_pizarron WHERE tarea_id=track_tarea.id ORDER BY created_at DESC LIMIT 1 OFFSET 0) DESC \
             LIMIT {n} OFFSET 0'.format(user_id=self.id, n=n))
 
+def user_get_apikey(self):
+    return '{}'.format(ApiKey.objects.get(user=self).key)
+
 User.add_to_class('get_tareas', user_get_tareas)
 User.add_to_class('get_tareas_abiertas', user_get_tareas_abiertas)
 User.add_to_class('get_tareas_abiertas_bloqueadas', user_get_tareas_abiertas_bloqueadas)
@@ -440,6 +514,7 @@ User.add_to_class('get_issues_abiertos', user_get_issues_abiertos)
 User.add_to_class('get_10_issues_abiertos', user_get_10_issues_abiertos)
 User.add_to_class('get_tareas_activas', user_get_tareas_activas)
 User.add_to_class('get_tareas_recientes', user_get_tareas_recientes)
+User.add_to_class('get_apikey', user_get_apikey)
 
 # Signals
 models.signals.post_save.connect(create_api_key, sender=User)
