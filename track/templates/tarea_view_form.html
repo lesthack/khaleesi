@@ -16,7 +16,11 @@
             {% elif status_log == 3 or status_log == 5 %}
                 <a href="./board/2/" class="button btn btn-primary" style="width: 130px;">En Proceso</a>
                 <a href="./board/1/" class="button btn btn-inverse" style="width: 130px;">Pendiente</a>
-            {% elif status_log == 4 %}
+            {% endif %}
+            {% if adminform.form.instance.puede_abandonarse %}
+                <a href="./board/7/" class="button btn btn-default" style="width: 130px;" onclick="return confirm('¿Abandonar esta tarea? Ya no podrá volver a trabajarse.');">Abandonar</a>
+            {% endif %}
+            {% if status_log == 4 %}
                 <a href="#" class="btn btn-primary" style="width: 130px;">Reasignar</a>
             {% endif %}
         </div>

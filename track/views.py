@@ -242,9 +242,12 @@ def view_xml(request, intoken, v=None):
 
 def board(request, tarea_id, status_id):
     redirect_response = '/admin/track/tarea/{0}/'.format(tarea_id)
+    status_id = int(status_id)
     try:
         view_tarea = tarea.objects.get(id=tarea_id)
-        if view_tarea.responsable != request.user or status_id in [6, 7]:
+        if view_tarea.responsable != request.user or status_id == 6:
+            raise PermissionDenied
+        if status_id == 7 and not view_tarea.puede_abandonarse():
             raise PermissionDenied
         new_pizarron = pizarron(tarea=view_tarea)
         new_pizarron.status = int(status_id)
