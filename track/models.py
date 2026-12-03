@@ -183,6 +183,10 @@ class tarea(models.Model):
         except:
             return -1
 
+    def puede_abandonarse(self):
+        # Una tarea asignada (aun no aceptada), terminada o ya abandonada no puede abandonarse.
+        return self.get_last_status_number() in [1, 2, 3, 5, 6]
+
     def get_pizarron(self):
         html = u'<span style="color: {1};">{0}</span>'.format(self.get_last_status(), self.get_color_status())
         return format_html(html)
